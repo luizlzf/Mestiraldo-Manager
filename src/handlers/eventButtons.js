@@ -4,7 +4,10 @@ import {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
-    PermissionFlagsBits
+    PermissionFlagsBits,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle
 } from 'discord.js';
 
 import {
@@ -85,6 +88,49 @@ async function showPublicEvents(interaction, client) {
     });
 }
 
+function createEventModal() {
+    const modal = new ModalBuilder()
+        .setCustomId('eventCreate:submit')
+        .setTitle('Criar evento');
+
+    const title = new TextInputBuilder()
+        .setCustomId('title')
+        .setLabel('Nome do evento')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(100)
+        .setRequired(true);
+
+    const description = new TextInputBuilder()
+        .setCustomId('description')
+        .setLabel('Descrição')
+        .setStyle(TextInputStyle.Paragraph)
+        .setMaxLength(1000)
+        .setRequired(true);
+
+    const date = new TextInputBuilder()
+        .setCustomId('date')
+        .setLabel('Data e hora (AAAA-MM-DD HH:mm)')
+        .setPlaceholder('2026-12-20 19:30')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true);
+
+    const location = new TextInputBuilder()
+        .setCustomId('location')
+        .setLabel('Local do evento')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(100)
+        .setRequired(false);
+
+    modal.addComponents(
+        new ActionRowBuilder().addComponents(title),
+        new ActionRowBuilder().addComponents(description),
+        new ActionRowBuilder().addComponents(date),
+        new ActionRowBuilder().addComponents(location)
+    );
+
+    return modal;
+}
+
 export async function handleEventButton(interaction, client, args = []) {
     const action = args[0];
 
@@ -95,10 +141,12 @@ export async function handleEventButton(interaction, client, args = []) {
         });
     }
 
+    // Painel público
     if (action === 'public') {
         return showPublicEvents(interaction, client);
     }
 
+    // Administração
     if (action === 'admin') {
         if (!canManageEvents(interaction)) {
             return interaction.reply({
@@ -107,18 +155,7 @@ export async function handleEventButton(interaction, client, args = []) {
             });
         }
 
-        const embed = new EmbedBuilder()
-            .setColor(0xD71920)
-            .setTitle('🛠️ Administração de eventos')
-            .setDescription(
-                'Painel administrativo do PITLANE.\n\n' +
-                'A criação, edição e cancelamento serão disponibilizados neste painel.'
-            );
-
-        return interaction.reply({
-            embeds: [embed],
-            ephemeral: true
-        });
+        return interaction.showModal(createEventModal());
     }
 
     const eventId = args[1];
@@ -130,6 +167,7 @@ export async function handleEventButton(interaction, client, args = []) {
         });
     }
 
+    // Participar
     if (action === 'join') {
         const result = await joinGuildEvent(
             client,
@@ -151,6 +189,7 @@ export async function handleEventButton(interaction, client, args = []) {
         });
     }
 
+    // Cancelar própria participação
     if (action === 'leave') {
         const result = await leaveGuildEvent(
             client,
