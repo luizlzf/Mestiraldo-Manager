@@ -8,12 +8,12 @@ import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 export default {
     data: new SlashCommandBuilder()
-    .setName("purge")
-    .setDescription("Delete a specific amount of messages")
+    .setName("clear")
+    .setDescription("Limpar mensagens do canal")
     .addIntegerOption((option) =>
-      option
+       option
         .setName("amount")
-        .setDescription("Number of messages (1-100)")
+        .setDescription("Quantidade de mensagens (1-100)")
         .setRequired(true),
     )
 .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
