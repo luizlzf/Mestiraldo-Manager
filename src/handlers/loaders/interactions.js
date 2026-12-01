@@ -11,7 +11,7 @@ const __dirname = dirname(__filename);
 const interactionTypes = [
   { collection: 'buttons', folder: 'buttons' },
   { collection: 'selectMenus', folder: 'selectMenus' },
-  { collection: 'modals', folder: 'models' }
+  { collection: 'modals', folder: 'modals' }
 ];
 
 async function getAllInteractionFiles(directory, fileList = []) {
@@ -22,7 +22,7 @@ async function getAllInteractionFiles(directory, fileList = []) {
 
     if (entry.isDirectory()) {
       await getAllInteractionFiles(entryPath, fileList);
-    } else if (entry.name.endsWith('.js')) {
+    } else if (entry.isFile() && entry.name.endsWith('.js')) {
       fileList.push(entryPath);
     }
   }
@@ -31,65 +31,70 @@ async function getAllInteractionFiles(directory, fileList = []) {
 }
 
 export default async (client) => {
-  try {
-    const interactionsPath = join(__dirname, '../../Interactions');
+  const interactionsPath = join(__dirname, '../../interactions');
 
-    for (const type of interactionTypes) {
-      const typePath = join(interactionsPath, type.folder);
+  for (const type of interactionTypes) {
+    const typePath = join(interactionsPath, type.folder);
 
-      try {
-        const interactionFiles = await getAllInteractionFiles(typePath);
-        let loadedCount = 0;
+    try {
+      const interactionFiles = await getAllInteractionFiles(typePath);
 
-        for (const filePath of interactionFiles) {
-          const relativePath = filePath
-            .slice(interactionsPath.length + 1)
-            .replace(/\\/g, '/');
+      logger.info(
+        `Found ${interactionFiles.length} files in ${type.folder}`
+      );
 
-          const fileName = relativePath.split('/').pop();
+      let loadedCount = 0;
 
-          try {
-            const module = await import(pathToFileURL(filePath).href);
-            const moduleExport = module.default;
-            const interactions = Array.isArray(moduleExport)
-              ? moduleExport
-              : [moduleExport];
+      for (const filePath of interactionFiles) {
+        const relativePath = filePath
+          .slice(interactionsPath.length + 1)
+          .replace(/\\/g, '/');
 
-            for (const interaction of interactions) {
-              if (!interaction?.name || !interaction?.execute) {
-                logger.warn(
-                  `Interaction ${relativePath} in ${type.collection} is missing required properties.`
-                );
-                continue;
-              }
+        try {
+          const module = await import(pathToFileURL(filePath).href);
+          const moduleExport = module.default;
 
-              client[type.collection].set(interaction.name, interaction);
-              loadedCount += 1;
+          const interactions = Array.isArray(moduleExport)
+            ? moduleExport
+            : [moduleExport];
 
-              logger.info(
-                `Loaded ${type.collection.slice(0, -1)}: ${interaction.name} (${fileName})`
-              );
+          for (const interaction of interactions) {
+            if (
+              !interaction?.name ||
+              typeof interaction.execute !== 'function'
+            ) {
+              logger.warn(`Invalid interaction: ${relativePath}`);
+              continue;
             }
-          } catch (error) {
-            logger.error(
-              `Error loading interaction ${relativePath} in ${type.collection}:`,
-              error
+
+            client[type.collection].set(
+              interaction.name,
+              interaction
+            );
+
+            loadedCount++;
+
+            logger.info(
+              `Loaded ${type.collection}: ${interaction.name}`
             );
           }
-        }
-
-        logger.info(`Loaded ${loadedCount} ${type.collection}`);
-      } catch (error) {
-        if (error.code !== 'ENOENT') {
-          logger.error(`Error loading ${type.collection}:`, error);
-        } else {
-          logger.debug(
-            `No ${type.folder} directory found, skipping...`
+        } catch (error) {
+          logger.error(
+            `Failed to load ${relativePath}:`,
+            error
           );
         }
       }
+
+      logger.info(
+        `Loaded ${loadedCount} ${type.collection}`
+      );
+
+    } catch (error) {
+      logger.error(
+        `Failed to scan ${type.folder}:`,
+        error
+      );
     }
-  } catch (error) {
-    logger.error('Error loading interactions:', error);
   }
 };
