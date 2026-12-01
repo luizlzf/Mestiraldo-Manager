@@ -115,6 +115,9 @@ export function getReactionRolesPrefix(guildId) {
 export function getServerCountersKey(guildId) {
     return `guild:${guildId}:counters`;
 }
+export const getEventsKey = (guildId) => {
+    return `guild:${guildId}:events`;
+}
 
 export function getGiveawayEntryKey(userId, giveawayId) {
     return `giveaway:${userId}:${giveawayId}`;
