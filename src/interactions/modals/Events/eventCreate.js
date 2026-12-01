@@ -1,20 +1,6 @@
 
-import {
-    ActionRowBuilder,
-    ButtonBuilder,
-    ButtonStyle,
-    EmbedBuilder,
-    PermissionFlagsBits
-} from 'discord.js';
-
-function getSaoPauloYear() {
-    return Number(
-        new Intl.DateTimeFormat('en', {
-            year: 'numeric',
-            timeZone: 'America/Sao_Paulo'
-        }).format(new Date())
-    );
-}
+import { PermissionFlagsBits } from 'discord.js';
+import { createGuildEvent } from '../../../utils/events.js';
 
 export default {
     name: 'eventCreate',
@@ -27,82 +13,84 @@ export default {
             });
         }
 
-        if (!interaction.memberPermissions?.has(
-            PermissionFlagsBits.ManageEvents
-        )) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageEvents)) {
             return interaction.reply({
                 content: 'Você não tem permissão para criar eventos.',
                 ephemeral: true
             });
         }
 
-        const title = interaction.fields
-            .getTextInputValue('title').trim();
+        const title = interaction.fields.getTextInputValue('title').trim();
+        const description = interaction.fields.getTextInputValue('description').trim();
+        const dateInput = interaction.fields.getTextInputValue('date').trim();
+        const location = interaction.fields.getTextInputValue('location').trim();
 
-        const description = interaction.fields
-            .getTextInputValue('description').trim();
+        const match = dateInput.match(
+            /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/
+        );
 
-        const location = interaction.fields
-            .getTextInputValue('location').trim();
-
-        if (!title || !description) {
+        if (!match) {
             return interaction.reply({
-                content: 'Preencha o nome e a descrição do evento.',
+                content: 'Data inválida. Use AAAA-MM-DD HH:mm.',
                 ephemeral: true
             });
         }
 
-        // Armazena temporariamente os dados do evento
-        client.eventDrafts ??= new Map();
+        const [, year, month, day, hour, minute] = match;
 
-        const draftId = `${interaction.guildId}:${interaction.user.id}`;
+        const numbers = {
+            year: Number(year),
+            month: Number(month),
+            day: Number(day),
+            hour: Number(hour),
+            minute: Number(minute)
+        };
 
-        client.eventDrafts.set(draftId, {
+        // Valida a data sem depender do fuso horário do servidor
+        const checkDate = new Date(Date.UTC(
+            numbers.year,
+            numbers.month - 1,
+            numbers.day,
+            numbers.hour,
+            numbers.minute
+        ));
+
+        const isValidDate =
+            checkDate.getUTCFullYear() === numbers.year &&
+            checkDate.getUTCMonth() + 1 === numbers.month &&
+            checkDate.getUTCDate() === numbers.day &&
+            checkDate.getUTCHours() === numbers.hour &&
+            checkDate.getUTCMinutes() === numbers.minute;
+
+        if (!isValidDate) {
+            return interaction.reply({
+                content: 'Informe uma data válida.',
+                ephemeral: true
+            });
+        }
+
+        // Converte o horário de Brasília (UTC-3) para UTC
+        const date = new Date(
+            `${year}-${month}-${day}T${hour}:${minute}:00-03:00`
+        );
+
+        if (date.getTime() <= Date.now()) {
+            return interaction.reply({
+                content: 'Informe uma data futura.',
+                ephemeral: true
+            });
+        }
+
+        const event = await createGuildEvent(client, interaction.guildId, {
             title,
             description,
+            date: date.toISOString(),
             location,
-            createdBy: interaction.user.id,
-            guildId: interaction.guildId
+            createdBy: interaction.user.id
         });
 
-        const currentYear = getSaoPauloYear();
-
-        const yearButtons = [
-            new ActionRowBuilder().addComponents(
-                ...Array.from({ length: 3 }, (_, index) =>
-                    new ButtonBuilder()
-                        .setCustomId(
-                            `events:year:${currentYear + index}`
-                        )
-                        .setLabel(String(currentYear + index))
-                        .setStyle(ButtonStyle.Primary)
-                )
-            ),
-            new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId('events:cancel')
-                    .setLabel('Cancelar')
-                    .setEmoji('❌')
-                    .setStyle(ButtonStyle.Danger)
-            )
-        ];
-
-        const embed = new EmbedBuilder()
-            .setColor(0xD71920)
-            .setTitle('🏁 Criar evento')
-            .setDescription(
-                `**Evento:** ${title}\n\n` +
-                `**Descrição:** ${description}\n\n` +
-                `**Local:** ${location || 'Não definido'}\n\n` +
-                '📅 **Primeiro, escolha o ano do evento:**'
-            )
-            .setFooter({
-                text: 'PITLANE • Configuração de evento'
-            });
-
         return interaction.reply({
-            embeds: [embed],
-            components: yearButtons,
+            content: `🏁 Evento **${event.title}** criado com sucesso!`,
             ephemeral: true
         });
     }
