@@ -30,16 +30,19 @@ async function withGuildLock(guildId, operation) {
 export async function getGuildEvents(client, guildId) {
     const key = getEventsKey(guildId);
     const data = await client.db.get(key, []);
+
     return normalizeEvents(data);
 }
 
 export async function saveGuildEvents(client, guildId, events) {
     const key = getEventsKey(guildId);
+
     await client.db.set(key, normalizeEvents(events));
 }
 
 export async function getGuildEvent(client, guildId, eventId) {
     const events = await getGuildEvents(client, guildId);
+
     return events.find(event => event.id === eventId) || null;
 }
 
@@ -63,6 +66,7 @@ export async function createGuildEvent(client, guildId, data) {
         };
 
         events.push(event);
+
         await saveGuildEvents(client, guildId, events);
 
         return event;
@@ -72,11 +76,27 @@ export async function createGuildEvent(client, guildId, data) {
 export async function updateGuildEvent(client, guildId, eventId, changes) {
     return withGuildLock(guildId, async () => {
         const events = await getGuildEvents(client, guildId);
-        const index = events.findIndex(event => event.id === eventId);
 
-        if (index === -1) return null;
+        const index = events.findIndex(
+            event => event.id === eventId
+        );
 
-        const protectedFields = ['id', 'guildId', 'createdBy', 'createdAt', 'participants'];
+        if (
+            index === -1 ||
+            events[index].status !== 'scheduled'
+        ) {
+            return null;
+        }
+
+        const protectedFields = [
+            'id',
+            'guildId',
+            'createdBy',
+            'createdAt',
+            'participants',
+            'status'
+        ];
+
         const safeChanges = { ...changes };
 
         for (const field of protectedFields) {
@@ -90,56 +110,101 @@ export async function updateGuildEvent(client, guildId, eventId, changes) {
         };
 
         await saveGuildEvents(client, guildId, events);
+
         return events[index];
     });
 }
 
 export async function cancelGuildEvent(client, guildId, eventId) {
-    return updateGuildEvent(client, guildId, eventId, {
-        status: 'cancelled'
+    return withGuildLock(guildId, async () => {
+        const events = await getGuildEvents(client, guildId);
+
+        const index = events.findIndex(
+            event => event.id === eventId
+        );
+
+        if (
+            index === -1 ||
+            events[index].status !== 'scheduled'
+        ) {
+            return null;
+        }
+
+        events[index] = {
+            ...events[index],
+            status: 'cancelled',
+            updatedAt: new Date().toISOString()
+        };
+
+        await saveGuildEvents(client, guildId, events);
+
+        return events[index];
     });
 }
 
 export async function joinGuildEvent(client, guildId, eventId, userId) {
     return withGuildLock(guildId, async () => {
         const events = await getGuildEvents(client, guildId);
+
         const event = events.find(item => item.id === eventId);
 
         if (!event || event.status !== 'scheduled') {
-            return { success: false, reason: 'unavailable' };
+            return {
+                success: false,
+                reason: 'unavailable'
+            };
         }
 
-        if (event.participants.includes(userId)) {
-            return { success: false, reason: 'already_joined' };
+        if (!event.participants.includes(userId)) {
+            event.participants.push(userId);
+            event.updatedAt = new Date().toISOString();
+
+            await saveGuildEvents(client, guildId, events);
+
+            return {
+                success: true,
+                event
+            };
         }
 
-        event.participants.push(userId);
-        event.updatedAt = new Date().toISOString();
-
-        await saveGuildEvents(client, guildId, events);
-
-        return { success: true, event };
+        return {
+            success: false,
+            reason: 'already_joined'
+        };
     });
 }
 
 export async function leaveGuildEvent(client, guildId, eventId, userId) {
     return withGuildLock(guildId, async () => {
         const events = await getGuildEvents(client, guildId);
+
         const event = events.find(item => item.id === eventId);
 
         if (!event) {
-            return { success: false, reason: 'not_found' };
+            return {
+                success: false,
+                reason: 'not_found'
+            };
         }
 
         if (!event.participants.includes(userId)) {
-            return { success: false, reason: 'not_joined' };
+            return {
+                success: false,
+                reason: 'not_joined'
+            };
         }
 
-        event.participants = event.participants.filter(id => id !== userId);
+        event.participants = event.participants.filter(
+            id => id !== userId
+        );
+
         event.updatedAt = new Date().toISOString();
 
         await saveGuildEvents(client, guildId, events);
 
-        return { success: true, event };
+        return {
+            success: true,
+            event
+        };
     });
 }
