@@ -13,7 +13,9 @@ import {
 import {
     getGuildEvents,
     joinGuildEvent,
-    leaveGuildEvent
+    leaveGuildEvent,
+    updateGuildEvent,
+    cancelGuildEvent
 } from '../utils/events.js';
 
 function canManageEvents(interaction) {
@@ -59,7 +61,7 @@ async function showPublicEvents(interaction, client) {
                 `**${index + 1}. ${event.title}**\n` +
                 `📅 ${formatDate(event.date)}\n` +
                 `📍 ${event.location || 'Local não definido'}\n` +
-                `👥 ${event.participants.length} participante(s)\n` +
+                `👥 ${(event.participants || []).length} participante(s)\n` +
                 `${event.description || 'Sem descrição.'}`
             ).join('\n\n')
         )
@@ -88,10 +90,16 @@ async function showPublicEvents(interaction, client) {
     });
 }
 
-function createEventModal() {
+function createEventModal(event = null) {
+    const editing = Boolean(event);
+
     const modal = new ModalBuilder()
-        .setCustomId('eventCreate:submit')
-        .setTitle('Criar evento');
+        .setCustomId(
+            editing
+                ? `eventEdit:submit:${event.id}`
+                : 'eventCreate:submit'
+        )
+        .setTitle(editing ? 'Editar evento' : 'Criar evento');
 
     const title = new TextInputBuilder()
         .setCustomId('title')
@@ -121,6 +129,34 @@ function createEventModal() {
         .setMaxLength(100)
         .setRequired(false);
 
+    if (editing) {
+        const parsedDate = new Date(event.date);
+
+        title.setValue(event.title || '');
+        description.setValue(event.description || '');
+        location.setValue(event.location || '');
+
+        if (!Number.isNaN(parsedDate.getTime())) {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Sao_Paulo',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23'
+            }).formatToParts(parsedDate);
+
+            const values = Object.fromEntries(
+                parts.map(part => [part.type, part.value])
+            );
+
+            date.setValue(
+                `${values.year}-${values.month}-${values.day} ${values.hour}:${values.minute}`
+            );
+        }
+    }
+
     modal.addComponents(
         new ActionRowBuilder().addComponents(title),
         new ActionRowBuilder().addComponents(description),
@@ -129,6 +165,63 @@ function createEventModal() {
     );
 
     return modal;
+}
+
+async function showAdminEvents(interaction, client) {
+    const events = await getGuildEvents(client, interaction.guildId);
+
+    const active = events
+        .filter(event => event.status === 'scheduled')
+        .sort((a, b) => new Date(a.date) - new Date(b.date))
+        .slice(0, 5);
+
+    const embed = new EmbedBuilder()
+        .setColor(0xD71920)
+        .setTitle('🛠️ Administração de eventos')
+        .setDescription(
+            active.length
+                ? active.map((event, index) =>
+                    `**${index + 1}. ${event.title}**\n` +
+                    `📅 ${formatDate(event.date)}\n` +
+                    `👥 ${(event.participants || []).length} participante(s)`
+                ).join('\n\n')
+                : 'Não há eventos ativos no momento.'
+        )
+        .setFooter({ text: 'PITLANE • Administração' });
+
+    const rows = [
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId('events:create')
+                .setLabel('Criar evento')
+                .setEmoji('➕')
+                .setStyle(ButtonStyle.Success)
+        )
+    ];
+
+    for (const event of active) {
+        rows.push(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`events:edit:${event.id}`)
+                    .setLabel(`Editar ${event.title}`.slice(0, 80))
+                    .setEmoji('✏️')
+                    .setStyle(ButtonStyle.Primary),
+
+                new ButtonBuilder()
+                    .setCustomId(`events:cancel:${event.id}`)
+                    .setLabel('Cancelar')
+                    .setEmoji('🗑️')
+                    .setStyle(ButtonStyle.Danger)
+            )
+        );
+    }
+
+    return interaction.reply({
+        embeds: [embed],
+        components: rows,
+        ephemeral: true
+    });
 }
 
 export async function handleEventButton(interaction, client, args = []) {
@@ -141,12 +234,10 @@ export async function handleEventButton(interaction, client, args = []) {
         });
     }
 
-    // Painel público
     if (action === 'public') {
         return showPublicEvents(interaction, client);
     }
 
-    // Administração
     if (action === 'admin') {
         if (!canManageEvents(interaction)) {
             return interaction.reply({
@@ -155,19 +246,46 @@ export async function handleEventButton(interaction, client, args = []) {
             });
         }
 
+        return showAdminEvents(interaction, client);
+    }
+
+    if (['create', 'edit', 'cancel'].includes(action) &&
+        !canManageEvents(interaction)) {
+        return interaction.reply({
+            content: 'Você não tem permissão para administrar eventos.',
+            ephemeral: true
+        });
+    }
+
+    if (action === 'create') {
         return interaction.showModal(createEventModal());
     }
 
     const eventId = args[1];
 
-    if (!eventId) {
+    if (action === 'edit' || action === 'cancel') {
+        const events = await getGuildEvents(client, interaction.guildId);
+        const event = events.find(item => item.id === eventId);
+
+        if (!event || event.status !== 'scheduled') {
+            return interaction.reply({
+                content: 'Esse evento não foi encontrado ou não está mais ativo.',
+                ephemeral: true
+            });
+        }
+
+        if (action === 'edit') {
+            return interaction.showModal(createEventModal(event));
+        }
+
+        await cancelGuildEvent(client, interaction.guildId, eventId);
+
         return interaction.reply({
-            content: 'Não foi possível identificar esse evento.',
+            content: `🗑️ O evento **${event.title}** foi cancelado.`,
             ephemeral: true
         });
     }
 
-    // Participar
     if (action === 'join') {
         const result = await joinGuildEvent(
             client,
@@ -189,7 +307,6 @@ export async function handleEventButton(interaction, client, args = []) {
         });
     }
 
-    // Cancelar própria participação
     if (action === 'leave') {
         const result = await leaveGuildEvent(
             client,
