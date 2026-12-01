@@ -173,7 +173,7 @@ async function showAdminEvents(interaction, client) {
     const active = events
         .filter(event => event.status === 'scheduled')
         .sort((a, b) => new Date(a.date) - new Date(b.date))
-        .slice(0, 5);
+        .slice(0, 4);
 
     const embed = new EmbedBuilder()
         .setColor(0xD71920)
