@@ -38,24 +38,24 @@ export const DEFAULT_GUILD_CONFIG = {
     },
     verification: {
         enabled: false
-    }
+    },
     formula1: {
-    enabled: false,
-    channels: {
-        news: null,
-        calendar: null,
-        standings: null,
-        results: null,
-        broadcasts: null,
-        circuits: null
+        enabled: false,
+        channels: {
+            news: null,
+            calendar: null,
+            standings: null,
+            results: null,
+            broadcasts: null,
+            circuits: null
+        }
     }
-}
 };
 
 export const INTERACTION_TIMEOUTS = {
-    EXPIRE: 15 * 60 * 1000,  
-    DEFER_TIMEOUT: 3000,      
-    REPLY_TIMEOUT: 3000       
+    EXPIRE: 15 * 60 * 1000,
+    DEFER_TIMEOUT: 3000,
+    REPLY_TIMEOUT: 3000
 };
 
 export const STORAGE_LIMITS = {
