@@ -39,6 +39,17 @@ export const DEFAULT_GUILD_CONFIG = {
     verification: {
         enabled: false
     }
+    formula1: {
+    enabled: false,
+    channels: {
+        news: null,
+        calendar: null,
+        standings: null,
+        results: null,
+        broadcasts: null,
+        circuits: null
+    }
+}
 };
 
 export const INTERACTION_TIMEOUTS = {
