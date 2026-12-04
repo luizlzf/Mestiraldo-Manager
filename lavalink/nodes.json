@@ -1,9 +1,9 @@
 [
   {
-    "host": "public-de.vexanode.gg",
+    "host": "lavalink-v4.triniumhost.com",
     "port": 443,
-    "password": "youshallnotpass",
+    "password": "free",
     "secure": true,
-    "name": "VexaNode"
+    "name": "TriniumHost"
   }
 ]
